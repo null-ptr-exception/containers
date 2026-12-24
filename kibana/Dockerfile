@@ -1,8 +1,10 @@
 ARG KIBANA_VERSION=7.17.29
+ARG BUILDER_IMAGE=ubuntu:20.04
 ARG NODE_VERSION=20.19.2
 ARG BROTLI_VERSION=1.1.1
+ARG NODE_BIN_PATH=/usr/share/kibana/node/bin/node
 
-FROM ubuntu:20.04 AS builder
+FROM ${BUILDER_IMAGE} AS builder
 
 ARG NODE_VERSION
 ARG BROTLI_VERSION
@@ -63,6 +65,7 @@ FROM docker.elastic.co/kibana/kibana:${KIBANA_VERSION}
 ARG KIBANA_VERSION
 ARG NODE_VERSION
 ARG BROTLI_VERSION
+ARG NODE_BIN_PATH=/usr/share/kibana/node/bin/node
 
 LABEL org.opencontainers.image.title="Kibana ${KIBANA_VERSION} (CVE-2026-111497 Brotli patched)" \
       org.opencontainers.image.description="Kibana ${KIBANA_VERSION} with Node.js ${NODE_VERSION} rebuilt against Google Brotli ${BROTLI_VERSION} to remediate CVE-2026-111497" \
@@ -70,6 +73,6 @@ LABEL org.opencontainers.image.title="Kibana ${KIBANA_VERSION} (CVE-2026-111497 
       org.nodejs.version="${NODE_VERSION}" \
       org.brotli.version="${BROTLI_VERSION}"
 
-COPY --from=builder --chown=kibana:root --chmod=755 /build/node/out/Release/node /usr/share/kibana/node/bin/node
+COPY --from=builder --chown=kibana:root --chmod=755 /build/node/out/Release/node ${NODE_BIN_PATH}
 
 USER kibana

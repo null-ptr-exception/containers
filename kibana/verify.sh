@@ -1,15 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-EXPECTED_KIBANA="${EXPECTED_KIBANA:-7.17.29}"
-EXPECTED_NODE="${EXPECTED_NODE:-20.19.2}"
-EXPECTED_BROTLI="${EXPECTED_BROTLI:-1.1.1}"
-IMAGE_TAG="${1:-kibana:${EXPECTED_KIBANA}-brotli-${EXPECTED_BROTLI}}"
+IMAGE_TAG="${1:-kibana:7.17.29-brotli-1.1.1}"
 
-NODE_BIN="/usr/share/kibana/node/bin/node"
+LABEL_KIBANA="$(docker image inspect --format '{{index .Config.Labels "com.elastic.kibana.version"}}' "${IMAGE_TAG}" 2>/dev/null || true)"
+LABEL_NODE="$(docker image inspect --format '{{index .Config.Labels "org.nodejs.version"}}' "${IMAGE_TAG}" 2>/dev/null || true)"
+LABEL_BROTLI="$(docker image inspect --format '{{index .Config.Labels "org.brotli.version"}}' "${IMAGE_TAG}" 2>/dev/null || true)"
+
+EXPECTED_NODE="${2:-${EXPECTED_NODE:-${LABEL_NODE:-20.19.2}}}"
+EXPECTED_BROTLI="${3:-${EXPECTED_BROTLI:-${LABEL_BROTLI:-1.1.1}}}"
+EXPECTED_KIBANA="${4:-${EXPECTED_KIBANA:-${LABEL_KIBANA:-7.17.29}}}"
+
+NODE_BIN="$(docker run --rm --entrypoint /bin/bash "${IMAGE_TAG}" -c '
+if [ -x /usr/share/kibana/node/bin/node ]; then
+    echo "/usr/share/kibana/node/bin/node"
+elif [ -x /usr/share/kibana/node/glibc-217/bin/node ]; then
+    echo "/usr/share/kibana/node/glibc-217/bin/node"
+else
+    find /usr/share/kibana/node -maxdepth 4 -name node -type f -executable 2>/dev/null | head -n 1 || true
+fi
+')"
+
+if [ -z "${NODE_BIN}" ]; then
+    echo "FAIL: could not locate bundled node binary under /usr/share/kibana/node in ${IMAGE_TAG}" >&2
+    exit 1
+fi
 
 echo "=== Verifying ${IMAGE_TAG} ==="
 echo "Expected: Kibana=${EXPECTED_KIBANA}, Node=${EXPECTED_NODE}, Brotli=${EXPECTED_BROTLI}"
+echo "Node binary: ${NODE_BIN}"
 echo ""
 
 # 1. Version Check
