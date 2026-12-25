@@ -140,18 +140,18 @@ echo "PASS: kibana --version check OK"
 
 if [ -n "${ELASTICSEARCH_HOSTS:-}" ]; then
     echo "ELASTICSEARCH_HOSTS is set (${ELASTICSEARCH_HOSTS}); running live /api/status smoke test..."
-    CONTAINER_NAME="kibana-verify-$$"
-    cleanup() {
-        docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-    }
-
-    docker run -d --name "${CONTAINER_NAME}" \
+    CONTAINER_ID="$(docker create \
         -e "ELASTICSEARCH_HOSTS=${ELASTICSEARCH_HOSTS}" \
         -p 127.0.0.1::5601 \
-        "${IMAGE_TAG}" >/dev/null
+        "${IMAGE_TAG}")"
+    cleanup() {
+        docker rm -f "${CONTAINER_ID}" >/dev/null 2>&1 || true
+    }
     trap cleanup EXIT
 
-    HOST_PORT="$(docker port "${CONTAINER_NAME}" 5601/tcp | head -n 1 | awk -F: '{print $NF}')"
+    docker start "${CONTAINER_ID}" >/dev/null
+
+    HOST_PORT="$(docker port "${CONTAINER_ID}" 5601/tcp | sed -n '1p' | awk -F: '{print $NF}')"
     STATUS_URL="http://127.0.0.1:${HOST_PORT}/api/status"
     OK=0
     for i in $(seq 1 30); do
@@ -165,7 +165,7 @@ if [ -n "${ELASTICSEARCH_HOSTS:-}" ]; then
     done
     if [ "${OK}" -ne 1 ]; then
         echo "FAIL: ${STATUS_URL} did not return HTTP 200"
-        docker logs "${CONTAINER_NAME}" || true
+        docker logs "${CONTAINER_ID}" || true
         exit 1
     fi
 else
