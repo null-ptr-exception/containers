@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE_TAG="${1:-kibana:7.17.29-brotli-1.1.1}"
+DEFAULT_KIBANA="${EXPECTED_KIBANA:-7.17.29}"
+DEFAULT_BROTLI="${EXPECTED_BROTLI:-1.1.1}"
+IMAGE_TAG="${1:-kibana:${DEFAULT_KIBANA}-brotli-${DEFAULT_BROTLI}}"
+
+if ! docker image inspect "${IMAGE_TAG}" >/dev/null 2>&1; then
+    echo "Image '${IMAGE_TAG}' not found locally; pulling..."
+    docker pull "${IMAGE_TAG}"
+fi
 
 LABEL_KIBANA="$(docker image inspect --format '{{index .Config.Labels "com.elastic.kibana.version"}}' "${IMAGE_TAG}" 2>/dev/null || true)"
 LABEL_NODE="$(docker image inspect --format '{{index .Config.Labels "org.nodejs.version"}}' "${IMAGE_TAG}" 2>/dev/null || true)"
@@ -17,7 +24,7 @@ if [ -x /usr/share/kibana/node/bin/node ]; then
 elif [ -x /usr/share/kibana/node/glibc-217/bin/node ]; then
     echo "/usr/share/kibana/node/glibc-217/bin/node"
 else
-    find /usr/share/kibana/node -maxdepth 4 -name node -type f -executable 2>/dev/null | head -n 1 || true
+    find /usr/share/kibana/node -maxdepth 4 -name node -type f -executable 2>/dev/null | sed -n '1p' || true
 fi
 ')"
 
@@ -125,8 +132,8 @@ echo "PASS: node_version_validator.js exited 0"
 
 KIBANA_VER_OUT="$(docker run --rm --entrypoint /usr/share/kibana/bin/kibana "${IMAGE_TAG}" --version)"
 echo "kibana --version: ${KIBANA_VER_OUT}"
-if ! echo "${KIBANA_VER_OUT}" | grep -q "${EXPECTED_KIBANA}"; then
-    echo "FAIL: expected kibana version containing '${EXPECTED_KIBANA}', got '${KIBANA_VER_OUT}'"
+if ! echo "${KIBANA_VER_OUT}" | grep -Fxq -- "${EXPECTED_KIBANA}"; then
+    echo "FAIL: expected kibana version line '${EXPECTED_KIBANA}', got '${KIBANA_VER_OUT}'"
     exit 1
 fi
 echo "PASS: kibana --version check OK"
@@ -137,18 +144,18 @@ if [ -n "${ELASTICSEARCH_HOSTS:-}" ]; then
     cleanup() {
         docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
     }
-    trap cleanup EXIT
 
     docker run -d --name "${CONTAINER_NAME}" \
         -e "ELASTICSEARCH_HOSTS=${ELASTICSEARCH_HOSTS}" \
         -p 127.0.0.1::5601 \
         "${IMAGE_TAG}" >/dev/null
+    trap cleanup EXIT
 
     HOST_PORT="$(docker port "${CONTAINER_NAME}" 5601/tcp | head -n 1 | awk -F: '{print $NF}')"
     STATUS_URL="http://127.0.0.1:${HOST_PORT}/api/status"
     OK=0
     for i in $(seq 1 30); do
-        HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${STATUS_URL}" || true)"
+        HTTP_CODE="$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "${STATUS_URL}" || true)"
         if [ "${HTTP_CODE}" = "200" ]; then
             echo "PASS: ${STATUS_URL} returned HTTP 200 (attempt ${i})"
             OK=1
